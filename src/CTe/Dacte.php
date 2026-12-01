@@ -1074,7 +1074,7 @@ class Dacte extends DaCommon
             'style' => '');
         $this->pdf->textBox($x, $y, $w, 4, $texto, $aFont, 'T', 'L', 0, '');
         $texto = '';
-        $texto = $this->powered ? "Powered by NFePHP®" : '';
+        $texto = $this->powered ? "Powered by SuperGer" : '';
         $aFont = array(
             'font' => $this->fontePadrao,
             'size' => 6,

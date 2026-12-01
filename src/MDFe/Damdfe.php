@@ -1472,7 +1472,7 @@ class Damdfe extends DaCommon
         $this->pdf->textBox($x, $y, $w, 4, $texto, $aFont, 'T', 'L', 0, '');
         $texto = '';
         if ($this->powered) {
-            $texto = "Powered by NFePHP®";
+            $texto = "Powered by SuperGer";
         }
         $this->pdf->textBox($x, $y, $w, 8, $texto, $aFont, 'T', 'R', false, '');
     }

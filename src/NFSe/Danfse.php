@@ -625,7 +625,7 @@ class Danfse extends DaCommon
         $y = 292.0;
         $text = 'Impresso em ' . date('d/m/Y') . ' as ' . date('H:i:s') . '  ' . trim((string) $this->creditos);
         $this->text(self::X, $y, self::WIDTH, 2.5, trim($text), $font, 'T', 'L', false);
-        $this->text(self::X, $y, self::WIDTH, 2.5, $this->powered ? 'Powered by NFePHP®' : '', $font, 'T', 'R', false);
+        $this->text(self::X, $y, self::WIDTH, 2.5, $this->powered ? 'Powered by SuperGer' : '', $font, 'T', 'R', false);
     }
 
     private function hasFooter()

@@ -352,7 +352,7 @@ class DanfseTest extends TestCase
         );
 
         $this->assertStringNotContainsString('Impresso em', $text);
-        $this->assertStringNotContainsString('Powered by NFePHP', $text);
+        $this->assertStringNotContainsString('Powered by SuperGer', $text);
     }
 
     public function testPermiteRodapeOpcionalDeIntegrador(): void
@@ -364,7 +364,7 @@ class DanfseTest extends TestCase
 
         $this->assertMatchesRegularExpression('/Impresso em \d{2}\/\d{2}\/\d{4} as \d{2}:\d{2}:\d{2}/', $text);
         $this->assertStringContainsString('Integrador Exemplo', $text);
-        $this->assertStringContainsString('Powered by NFePHP', $text);
+        $this->assertStringContainsString('Powered by SuperGer', $text);
     }
 
     public function testPermiteRodapeOpcionalComNomeCustomizadoSemPowered(): void
@@ -376,7 +376,7 @@ class DanfseTest extends TestCase
 
         $this->assertStringContainsString('Camu Tecnologia Fiscal', $text);
         $this->assertStringContainsString('Impresso em', $text);
-        $this->assertStringNotContainsString('Powered by NFePHP', $text);
+        $this->assertStringNotContainsString('Powered by SuperGer', $text);
     }
 
     public function testRenderizaComLogoPngInformada(): void
