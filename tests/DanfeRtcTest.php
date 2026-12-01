@@ -27,17 +27,50 @@ class DanfeRtcTest extends TestCase
     }
 
     /**
-     * Simples Nacional: sem ICMS/IPI/IS no XML, o item mostra só IBS/CBS, com rótulo.
+     * Simples Nacional: sem ICMS/IPI/IS no XML, o item mostra só IBS/CBS, com rótulo, cada um no
+     * lado que tem no modelo (IBS UF e IBS MUN à esquerda da barra, CBS à direita), sem linha vazia.
      */
     public function testItemSimplesMostraSoOQueExisteNoXml()
     {
         $danfe = $this->danfe('nfe_rtc_itens.xml');
 
         $this->assertSame([
-            'bases' => ['IBS/CBS 10,00'],
-            'aliquotas' => ['CBS 0,90% / IBS UF 0,10%', 'IBS MUN 0,00%'],
-            'valores' => ['CBS 0,09 / IBS UF 0,01', 'IBS MUN 0,00'],
+            'bases' => ['IBS / CBS 10,00'],
+            'aliquotas' => ['IBS UF 0,10% / CBS 0,90%', 'IBS MUN 0,00%'],
+            'valores' => ['IBS UF 0,01 / CBS 0,09', 'IBS MUN 0,00'],
         ], $danfe->tributos(0));
+    }
+
+    /**
+     * NT 2026.010, modelo vertical: alíquotas e valores em pares (ICMS | CBS, IBS UF | IPI,
+     * IBS MUN | IS). Cada tributo fica sempre no seu lado da barra; o que não existe no XML não é
+     * impresso e o lado é preenchido de cima para baixo, sem linha vazia.
+     */
+    public function testPosicoesDoModeloNaGrade()
+    {
+        $normal = $this->danfe('nfe_rtc_regime_normal.xml')->grade(0);
+        $this->assertSame([
+            ['par' => true, 'esq' => ['ICMS', '20,00%'], 'dir' => ['CBS', '0,90%']],
+            ['par' => true, 'esq' => ['IBS UF', '0,10%'], 'dir' => ['IPI', '10,00%']],
+            ['par' => true, 'esq' => ['IBS MUN', '0,00%'], 'dir' => null],
+        ], $normal['aliquotas']['linhas']);
+        $this->assertSame([
+            ['par' => false, 'esq' => ['ICMS', '10,00'], 'dir' => null],
+            ['par' => false, 'esq' => ['IBS / CBS', '10,00'], 'dir' => null],
+            ['par' => false, 'esq' => ['IPI', '10,00'], 'dir' => null],
+        ], $normal['bases']['linhas']);
+
+        $simples = $this->danfe('nfe_rtc_itens.xml')->grade(0);
+        $this->assertSame([
+            ['par' => true, 'esq' => ['IBS UF', '0,01'], 'dir' => ['CBS', '0,09']],
+            ['par' => true, 'esq' => ['IBS MUN', '0,00'], 'dir' => null],
+        ], $simples['valores']['linhas']);
+
+        // a barra dos pares fica dentro da coluna, com espaço para os dois lados
+        foreach (['aliquotas', 'valores'] as $coluna) {
+            $this->assertGreaterThan(0, $normal[$coluna]['sep']);
+            $this->assertGreaterThan($normal[$coluna]['sep'], $normal[$coluna]['wEsq']);
+        }
     }
 
     /**
@@ -48,7 +81,7 @@ class DanfeRtcTest extends TestCase
         $danfe = $this->danfe('nfe_rtc_itens.xml');
 
         $this->assertSame(
-            ['CBS 0,36% / IBS UF 0,04%', 'IBS MUN 0,00%'],
+            ['IBS UF 0,04% / CBS 0,36%', 'IBS MUN 0,00%'],
             $danfe->tributos(4)['aliquotas']
         );
     }
@@ -61,15 +94,16 @@ class DanfeRtcTest extends TestCase
         $danfe = $this->danfe('nfe_rtc_aliquota_quatro_casas.xml');
 
         $this->assertSame(
-            ['CBS 0,3575%', 'IBS UF 0,0423%', 'IBS MUN 0,00%'],
+            ['IBS UF 0,0423% / CBS 0,3575%', 'IBS MUN 0,00%'],
             $danfe->tributos(4)['aliquotas']
         );
     }
 
     /**
-     * O par só divide a linha se couber na coluna em 6 pt: "IBS UF 0,04% / IBS MUN 0,00%" encolheria a fonte.
+     * Sem IPI e sem IS no item, IBS UF e IBS MUN continuam à esquerda, cada um na sua linha: não sobem
+     * para dividir a linha um com o outro.
      */
-    public function testParQueNaoCabeNaColunaVaiUmPorLinha()
+    public function testCelulaAusenteNaoDeslocaAsOutras()
     {
         $danfe = $this->danfe('nfe_rtc_completa.xml');
 
@@ -77,6 +111,45 @@ class DanfeRtcTest extends TestCase
             ['ICMS 12,00% / CBS 0,36%', 'IBS UF 0,04%', 'IBS MUN 0,00%'],
             $danfe->tributos(1)['aliquotas']
         );
+    }
+
+    /**
+     * O CST impresso no item é o do ICMS (origem + CST, ou origem + CSOSN); o do IBS/CBS só entra
+     * quando o item não tem ICMS.
+     */
+    public function testCstDoItemEODoIcms()
+    {
+        $completa = $this->danfe('nfe_rtc_completa.xml');
+        $this->assertSame('010', $completa->cst(1), 'ICMS 10 (o IBS/CBS do item e 200)');
+        $this->assertSame('015', $completa->cst(2), 'ICMS 15 (o IBS/CBS do item e 620)');
+        $this->assertSame('000', $completa->cst(3), 'servico sem ICMS: CST do IBS/CBS');
+
+        $simples = $this->danfe('nfe_rtc_itens.xml');
+        $this->assertSame('0102', $simples->cst(1), 'CSOSN 102 (o IBS/CBS do item e 200)');
+    }
+
+    /**
+     * O valor unitário não é arredondado para 2 casas (0,0053 viraria 0,01 e quantidade x unitário
+     * deixaria de fechar com o total): sai com até as casas de setVUnComCasasDec(), no mínimo 2.
+     * A quantidade sai com até as casas de setQComCasasDec(), sem zeros à direita.
+     */
+    public function testQuantidadeEValorUnitarioNaoPerdemCasas()
+    {
+        $danfe = $this->danfe('nfe_rtc_itens.xml');
+
+        $this->assertSame(['10', '50,00'], $danfe->qtdEUnitario('10.0000', '50.0000000000'));
+        $this->assertSame(['1,5', '25,50'], $danfe->qtdEUnitario('1.5000', '25.5000000000'));
+        $this->assertSame(['1.000', '0,0053'], $danfe->qtdEUnitario('1000.0000', '0.0053000000'));
+        $this->assertSame(['0,1234', '1.234,567'], $danfe->qtdEUnitario('0.1234', '1234.5670000000'));
+        // além das casas configuradas (padrão 4), arredonda na última
+        $this->assertSame(['0,1235', '0,1235'], $danfe->qtdEUnitario('0.12345', '0.1234500000'));
+
+        $danfe->setVUnComCasasDec(10);
+        $danfe->setQComCasasDec(0);
+        $this->assertSame(['1.000', '0,123456789'], $danfe->qtdEUnitario('1000.4', '0.1234567890'));
+        // menos de 2 casas configuradas: o valor unitário continua com 2
+        $danfe->setVUnComCasasDec(0);
+        $this->assertSame('50,00', $danfe->qtdEUnitario('1', '50.0000000000')[1]);
     }
 
     /**
@@ -117,7 +190,7 @@ class DanfeRtcTest extends TestCase
         $danfe = $this->danfe('nfe_rtc_regime_normal.xml');
 
         $this->assertSame([
-            'bases' => ['ICMS 10,00', 'IBS/CBS 10,00', 'IPI 10,00'],
+            'bases' => ['ICMS 10,00', 'IBS / CBS 10,00', 'IPI 10,00'],
             'aliquotas' => ['ICMS 20,00% / CBS 0,90%', 'IBS UF 0,10% / IPI 10,00%', 'IBS MUN 0,00%'],
             'valores' => ['ICMS 2,00 / CBS 0,09', 'IBS UF 0,01 / IPI 1,00', 'IBS MUN 0,00'],
         ], $danfe->tributos(0));
@@ -133,8 +206,8 @@ class DanfeRtcTest extends TestCase
 
         $this->assertSame([
             'bases' => ['MONO 620,00'],
-            'aliquotas' => ['CBS 0,90% / IBS UF 0,10%', 'IBS MUN 0,00%'],
-            'valores' => ['CBS 5,58 / IBS UF 0,62', 'IBS MUN 0,00'],
+            'aliquotas' => ['IBS UF 0,10% / CBS 0,90%', 'IBS MUN 0,00%'],
+            'valores' => ['IBS UF 0,62 / CBS 5,58', 'IBS MUN 0,00'],
         ], $danfe->tributos(0));
         $this->assertSame([
             ['VALOR DO IBS MONOFÁSICO', '0,62'],
@@ -154,14 +227,14 @@ class DanfeRtcTest extends TestCase
         $this->assertSame([
             'bases' => [],
             'aliquotas' => [],
-            'valores' => ['CBS RET ANT 2,15', 'IBS RET ANT 0,24'],
+            'valores' => ['CBS RET ANT 2,15 / IBS RET ANT 0,24'],
         ], $danfe->tributos(0));
         $this->assertSame([], $danfe->mono());
     }
 
     /**
      * Monofasia ad rem (combustíveis): base em quantidade e alíquota em R$ por unidade.
-     * O par que não cabe na coluna vai um por linha, sem encolher a fonte.
+     * O par que não cabe na coluna (alíquotas em R$ por unidade) vai um por linha, sem encolher a fonte.
      */
     public function testMonofasiaAdRem()
     {
@@ -169,13 +242,11 @@ class DanfeRtcTest extends TestCase
 
         $this->assertSame([
             'bases' => ['MONO 1.000 L', 'RETEN 500 L'],
-            'aliquotas' => ['CBS R$ 1,0530/L', 'IBS R$ 0,1170/L', 'CBS RETEN R$ 1,0530/L', 'IBS RETEN R$ 0,1170/L'],
+            'aliquotas' => ['IBS R$ 0,1170/L', 'CBS R$ 1,0530/L', 'CBS RETEN R$ 1,0530/L', 'IBS RETEN R$ 0,1170/L'],
             'valores' => [
-                'CBS 1.053,00 / IBS 117,00',
-                'CBS RETEN 526,50',
-                'IBS RETEN 58,50',
-                'CBS RET ANT 90,00',
-                'IBS RET ANT 10,00',
+                'IBS 117,00 / CBS 1.053,00',
+                'CBS RETEN 526,50 / IBS RETEN 58,50',
+                'CBS RET ANT 90,00 / IBS RET ANT 10,00',
             ],
         ], $danfe->tributos(0));
         $this->assertSame([
@@ -211,14 +282,14 @@ class DanfeRtcTest extends TestCase
             ['VALOR DA CBS MONOFÁSICA POR RETENÇÃO', '27,00'],
         ], $danfe->mono());
         $this->assertSame([
-            'bases' => ['ICMS 525,00', 'IBS/CBS 500,00', 'IS 500,00', 'IPI 500,00'],
+            'bases' => ['ICMS 525,00', 'IBS / CBS 500,00', 'IS 500,00', 'IPI 500,00'],
             'aliquotas' => ['ICMS 12,00% / CBS 0,90%', 'IBS UF 0,10% / IPI 10,00%', 'IBS MUN 0,00% / IS 5,00%'],
             'valores' => ['ICMS 63,00 / CBS 4,50', 'IBS UF 0,50 / IPI 50,00', 'IBS MUN 0,00 / IS 25,00'],
         ], $danfe->tributos(0));
         $this->assertSame([
             'bases' => ['MONO 6.000,00', 'RETEN 3.000,00'],
-            'aliquotas' => ['CBS 0,90% / IBS UF 0,10%', 'IBS MUN 0,00%', 'CBS RETEN 0,90%', 'IBS RETEN 0,10%'],
-            'valores' => ['CBS 54,00 / IBS UF 6,00', 'IBS MUN 0,00', 'CBS RETEN 27,00', 'IBS RETEN 3,00'],
+            'aliquotas' => ['IBS UF 0,10% / CBS 0,90%', 'IBS MUN 0,00%', 'CBS RETEN 0,90%', 'IBS RETEN 0,10%'],
+            'valores' => ['IBS UF 6,00 / CBS 54,00', 'IBS MUN 0,00', 'CBS RETEN 27,00 / IBS RETEN 3,00'],
         ], $danfe->tributos(2));
 
         $pdf = (new DanfeRtc(file_get_contents($this->fixture('nfe_rtc_completa.xml'))))->render();
@@ -320,6 +391,26 @@ class DanfeRtcTest extends TestCase
             {
                 $this->render(); // os pares de tributo são medidos na fonte do PDF
                 return $this->tributosItem($this->det->item($i));
+            }
+
+            public function grade($i)
+            {
+                $this->render();
+                return $this->gradeTributosItem($this->det->item($i));
+            }
+
+            public function cst($i)
+            {
+                return $this->cstItem($this->det->item($i));
+            }
+
+            public function qtdEUnitario($qCom, $vUnCom)
+            {
+                $dom = new \DOMDocument();
+                $dom->loadXML("<prod><qCom>$qCom</qCom><vUnCom>$vUnCom</vUnCom></prod>");
+                $prod = $dom->documentElement;
+
+                return [$this->textoQuantidade($prod, 'qCom'), $this->textoValorUnitario($prod, 'vUnCom')];
             }
 
             public function mono()

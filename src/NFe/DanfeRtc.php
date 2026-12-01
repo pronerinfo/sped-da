@@ -415,10 +415,11 @@ class DanfeRtc extends Danfe
         $prod = $det->getElementsByTagName('prod')->item(0);
         $aFont = ['font' => $this->fontePadrao, 'size' => 6, 'style' => ''];
 
+        // grade cheia, como no modelo: colunas até o fim da faixa e linha entre os itens
         $cursor = $x;
         foreach ($cols as $i => $largura) {
             if ($i > 0) {
-                $this->pdf->line($cursor, $y, $cursor, $y + $hMiolo);
+                $this->pdf->line($cursor, $y, $cursor, $y + $h);
             }
             $cursor += $largura;
         }
@@ -440,11 +441,19 @@ class DanfeRtc extends Danfe
                 false
             );
         }
-        $this->pdf->textBox($x, $y + $hMiolo - $lh, $cols[0], $lh, $medida['rodape'], $aFont, 'B', 'L', 0, '');
+        // NCM e cClassTrib na base da descrição, à direita
+        $this->pdf->textBox($x, $y + $hMiolo - $lh, $cols[0], $lh, $medida['rodape'], $aFont, 'B', 'R', 0, '');
 
+        // CST e CFOP: rótulo, pontilhado e valor
         $xCst = $x + $cols[0];
-        $this->pdf->textBox($xCst, $y, $cols[1], $lh, $this->cstItem($det), $aFont, 'T', 'C', 0, '');
-        $this->pdf->textBox($xCst, $y + $lh, $cols[1], $lh, $this->getTagValue($prod, 'CFOP'), $aFont, 'T', 'C', 0, '');
+        $linhaCst = 0;
+        foreach ([['CST', $this->cstItem($det)], ['CFOP', $this->getTagValue($prod, 'CFOP')]] as $campo) {
+            if ($campo[1] === '') {
+                continue;
+            }
+            $this->pdf->textoRotulado($xCst, $y + ($linhaCst * $lh), $cols[1], $lh, $campo[0], $campo[1], $aFont);
+            $linhaCst++;
+        }
 
         $xQtd = $xCst + $cols[1];
         $un = $this->getTagValue($prod, 'uCom');
@@ -452,39 +461,47 @@ class DanfeRtc extends Danfe
         $this->pdf->textBox($xQtd, $y + $lh, $cols[2], $lh, $un === '' ? '' : '[' . $un . ']', $aFont, 'T', 'C', 0, '');
 
         $xUnit = $xQtd + $cols[2];
-        $this->pdf->textBox($xUnit, $y, $cols[3], $lh, $this->textoNumero($prod, 'vUnCom'), $aFont, 'T', 'R', 0, '');
+        $vUnit = $this->textoValorUnitario($prod, 'vUnCom');
+        $this->pdf->textBox($xUnit, $y, $cols[3], $lh, $vUnit, $aFont, 'T', 'R', 0, '');
         $xTotal = $xUnit + $cols[3];
         $this->pdf->textBox($xTotal, $y, $cols[4], $lh, $this->textoNumero($prod, 'vProd'), $aFont, 'T', 'R', 0, '');
 
-        $xBase = $xTotal + $cols[4];
-        $xAliq = $xBase + $cols[5];
-        $xValor = $xAliq + $cols[6];
-        $colunas = [[$xBase, $cols[5]], [$xAliq, $cols[6]], [$xValor, $cols[7]]];
-        foreach (array_values($medida['tributos']) as $c => $linhas) {
-            foreach ($linhas as $i => $texto) {
-                $this->pdf->textBox(
-                    $colunas[$c][0],
-                    $y + ($i * $lh),
-                    $colunas[$c][1],
-                    $lh,
-                    $texto,
-                    $aFont,
-                    'T',
-                    'R',
-                    0,
-                    ''
-                );
+        // bases, alíquotas e valores: "RÓTULO.....valor"; nos pares, a barra fica na mesma posição em todas as linhas
+        $xColuna = $xTotal + $cols[4];
+        foreach (['bases' => 5, 'aliquotas' => 6, 'valores' => 7] as $nome => $c) {
+            $grade = $medida['tributos'][$nome];
+            $wEsq = $grade['wEsq'];
+            $wDir = $cols[$c] - $wEsq - $grade['sep'];
+            foreach ($grade['linhas'] as $i => $linha) {
+                $yLinha = $y + ($i * $lh);
+                $esq = $linha['esq'];
+                $dir = $linha['dir'];
+                if (!$linha['par']) {
+                    $this->pdf->textoRotulado($xColuna, $yLinha, $cols[$c], $lh, $esq[0], $esq[1], $aFont);
+                    continue;
+                }
+                if ($esq !== null) {
+                    $this->pdf->textoRotulado($xColuna, $yLinha, $wEsq, $lh, $esq[0], $esq[1], $aFont);
+                }
+                if ($dir !== null) {
+                    $xDir = $xColuna + $wEsq + $grade['sep'];
+                    $this->pdf->textoRotulado($xDir, $yLinha, $wDir, $lh, $dir[0], $dir[1], $aFont);
+                }
+                if ($linha['esq'] !== null && $linha['dir'] !== null) {
+                    $this->pdf->textoSimples($xColuna + $wEsq, $yLinha, $grade['sep'], $lh, '/', $aFont, 'C');
+                }
             }
+            $xColuna += $cols[$c];
         }
 
-        $this->pdf->dashedHLine($x, $y + $hMiolo + 0.4, $w, 0.1, 120);
+        $this->pdf->line($x, $y + $h, $x + $w, $y + $h);
     }
 
     /**
      * Altura da faixa desenhada por faixaItem().
      *
      * @param \DOMElement $det
-     * @return array<string, mixed> h, hMiolo, lh, hNome, hInfo, nome, info, rodape e tributos
+     * @return array<string, mixed> h, hMiolo, lh, hNome, hInfo, nome, info, rodape e tributos (grade)
      */
     protected function medidaFaixa($det)
     {
@@ -505,11 +522,16 @@ class DanfeRtc extends Danfe
         $hNome = $lh + ($nNome - 1) * $this->pdf->fontSize;
         $nInfo = $info === '' ? 0 : max(1, (int) $this->pdf->getNumLines($info, $wDesc, $aFont));
         $hInfo = $nInfo * $this->pdf->fontSize;
-        $tributos = $this->tributosItem($det);
+        $tributos = $this->gradeTributosItem($det);
         $hTexto = $hNome + $hInfo;
         $hNcm = $lh;
         // Só as linhas que existem no XML: item sem tributo fica com a altura da descrição.
-        $hTax = max(2, count($tributos['bases']), count($tributos['aliquotas']), count($tributos['valores'])) * $lh;
+        $hTax = max(
+            2,
+            count($tributos['bases']['linhas']),
+            count($tributos['aliquotas']['linhas']),
+            count($tributos['valores']['linhas'])
+        ) * $lh;
         $hMiolo = max($hTexto + $hNcm, $hTax);
 
         return [
@@ -531,7 +553,8 @@ class DanfeRtc extends Danfe
      */
     protected function colunasItem($w)
     {
-        $partes = [0.27, 0.07, 0.08, 0.09, 0.09, 0.12, 0.14];
+        // proporções do modelo vertical da NT 2026.010 (a última coluna, valor dos tributos, fica com o resto)
+        $partes = [0.21, 0.063, 0.075, 0.085, 0.087, 0.135, 0.15];
         $cols = [];
         $usado = 0;
         foreach ($partes as $parte) {
@@ -545,15 +568,45 @@ class DanfeRtc extends Danfe
     }
 
     /**
-     * Base, alíquota e valor do item no modelo da NT 2026.010 (item 4.3): cada linha
-     * leva o rótulo do tributo e só entra o que existe no XML. Bases uma por linha;
-     * alíquotas e valores em pares, na ordem do modelo (ICMS, CBS, IBS UF, IPI,
-     * IBS MUN, IS). Monofasia (CST 620) vem de gIBSCBSMono, que não tem gIBSCBS.
+     * Base, alíquota e valor do item em texto, uma string por linha impressa ("ROTULO valor", os
+     * pares separados por " / "). É a leitura em texto de gradeTributosItem().
      *
      * @param \DOMElement $det
      * @return array{bases: string[], aliquotas: string[], valores: string[]}
      */
     protected function tributosItem($det)
+    {
+        $texto = ['bases' => [], 'aliquotas' => [], 'valores' => []];
+        foreach ($this->gradeTributosItem($det) as $nome => $grade) {
+            foreach ($grade['linhas'] as $linha) {
+                $celulas = [];
+                foreach ([$linha['esq'], $linha['par'] ? $linha['dir'] : null] as $celula) {
+                    if ($celula !== null) {
+                        $celulas[] = $celula[0] . ' ' . $celula[1];
+                    }
+                }
+                $texto[$nome][] = implode(' / ', $celulas);
+            }
+        }
+
+        return $texto;
+    }
+
+    /**
+     * Base, alíquota e valor do item no modelo da NT 2026.010 (item 4.3): cada célula leva o
+     * rótulo do tributo e só entra o que existe no XML. Bases uma por linha (ICMS, IBS / CBS,
+     * IS, IPI); alíquotas e valores em pares, cada tributo no seu lado do modelo: ICMS | CBS,
+     * IBS UF | IPI, IBS MUN | IS. Monofasia (CST 620) vem de gIBSCBSMono, que não tem gIBSCBS:
+     * a padrão ocupa os lugares de CBS, IBS UF e IBS MUN; retenção e retido anteriormente
+     * entram depois, também em pares.
+     *
+     * Cada linha é ['par' => bool, 'esq' => [rótulo, valor]|null, 'dir' => [rótulo, valor]|null];
+     * 'par' falso é uma célula na largura toda da coluna.
+     *
+     * @param \DOMElement $det
+     * @return array<string, array{linhas: array<int, array<string, mixed>>, wEsq: float, sep: float}>
+     */
+    protected function gradeTributosItem($det)
     {
         $imposto = $det->getElementsByTagName('imposto')->item(0);
         $icms = $imposto ? $imposto->getElementsByTagName('ICMS')->item(0) : null;
@@ -567,51 +620,215 @@ class DanfeRtc extends Danfe
 
         $bases = [
             ['ICMS', $this->textoNumero($icms, 'vBC')],
-            ['IBS/CBS', $this->textoNumero($gIbsCbs, 'vBC')],
+            ['IBS / CBS', $this->textoNumero($gIbsCbs, 'vBC')],
             ['IS', $this->textoNumero($is, 'vBCIS')],
             ['IPI', $this->textoNumero($ipi, 'vBC')],
         ];
-        $aliquotas = [
-            ['ICMS', $this->textoPercentual($icms, 'pICMS')],
-            ['CBS', $this->textoPercentual($gCbs, 'pCBS')],
-            ['IBS UF', $this->textoPercentual($gIbsUf, 'pIBSUF')],
-            ['IPI', $this->textoPercentual($ipi, 'pIPI')],
-            ['IBS MUN', $this->textoPercentual($gIbsMun, 'pIBSMun')],
-            ['IS', $this->textoPercentual($is, 'pIS')],
-        ];
-        $valores = [
-            ['ICMS', $this->textoNumero($icms, 'vICMS')],
-            ['CBS', $this->textoNumero($gCbs, 'vCBS')],
-            ['IBS UF', $this->textoNumero($gIbsUf, 'vIBSUF')],
-            ['IPI', $this->textoNumero($ipi, 'vIPI')],
-            ['IBS MUN', $this->textoNumero($gIbsMun, 'vIBSMun')],
-            ['IS', $this->textoNumero($is, 'vIS')],
-        ];
-        $linhas = ['bases' => [], 'aliquotas' => [], 'valores' => []];
         $prod = $det->getElementsByTagName('prod')->item(0);
         $unidade = $prod ? $this->getTagValue($prod, 'uTrib') : '';
-        $grupos = $this->tributosMonoItem($this->primeiroFilho($ibscbs, 'gIBSCBSMono'), $unidade);
-        $grupos[0] = [
-            array_merge($bases, $grupos[0][0]),
-            array_merge($aliquotas, $grupos[0][1]),
-            array_merge($valores, $grupos[0][2]),
+        $mono = $this->tributosMonoItem($this->primeiroFilho($ibscbs, 'gIBSCBSMono'), $unidade);
+        // A monofasia padrão ocupa as posições de CBS, IBS UF e IBS MUN do modelo (o item
+        // monofásico não tem gIBSCBS): o que vier do tributo normal tem preferência.
+        $cbsMono = function ($indice) use ($mono) {
+            return $this->celulaPresente($mono[0][$indice], ['CBS']);
+        };
+        $ibsUfMono = function ($indice) use ($mono) {
+            return $this->celulaPresente($mono[0][$indice], ['IBS UF', 'IBS']);
+        };
+        $ibsMunMono = function ($indice) use ($mono) {
+            return $this->celulaPresente($mono[0][$indice], ['IBS MUN']);
+        };
+        $ou = function (array $celula, array $reserva) {
+            return $celula[1] !== '' ? $celula : $reserva;
+        };
+
+        // cada linha: [lado esquerdo, lado direito]
+        $aliquotas = [
+            [
+                ['ICMS', $this->textoPercentual($icms, 'pICMS')],
+                $ou(['CBS', $this->textoPercentual($gCbs, 'pCBS')], $cbsMono(1)),
+            ],
+            [
+                $ou(['IBS UF', $this->textoPercentual($gIbsUf, 'pIBSUF')], $ibsUfMono(1)),
+                ['IPI', $this->textoPercentual($ipi, 'pIPI')],
+            ],
+            [
+                $ou(['IBS MUN', $this->textoPercentual($gIbsMun, 'pIBSMun')], $ibsMunMono(1)),
+                ['IS', $this->textoPercentual($is, 'pIS')],
+            ],
         ];
-        // Cada grupo fecha os próprios pares: retenção não divide linha com o tributo normal.
+        $valores = [
+            [
+                ['ICMS', $this->textoNumero($icms, 'vICMS')],
+                $ou(['CBS', $this->textoNumero($gCbs, 'vCBS')], $cbsMono(2)),
+            ],
+            [
+                $ou(['IBS UF', $this->textoNumero($gIbsUf, 'vIBSUF')], $ibsUfMono(2)),
+                ['IPI', $this->textoNumero($ipi, 'vIPI')],
+            ],
+            [
+                $ou(['IBS MUN', $this->textoNumero($gIbsMun, 'vIBSMun')], $ibsMunMono(2)),
+                ['IS', $this->textoNumero($is, 'vIS')],
+            ],
+        ];
+
+        $linhas = [
+            'bases' => array_merge($this->linhasSoltas($bases), $this->linhasSoltas($mono[0][0])),
+            'aliquotas' => $this->linhasEmPosicaoFixa($aliquotas),
+            'valores' => $this->linhasEmPosicaoFixa($valores),
+        ];
+        // Retenção e retido anteriormente fecham os próprios pares: não dividem linha com o tributo normal.
+        foreach ([$mono[1], $mono[2]] as $grupo) {
+            $linhas['bases'] = array_merge($linhas['bases'], $this->linhasSoltas($grupo[0]));
+            $linhas['aliquotas'] = array_merge($linhas['aliquotas'], $this->linhasEmSequencia($grupo[1]));
+            $linhas['valores'] = array_merge($linhas['valores'], $this->linhasEmSequencia($grupo[2]));
+        }
+
         $cols = $this->colunasItem($this->larguraUtil(1));
-        $respiro = 2 * DanfeRtcPdf::RESPIRO_X;
-        foreach ($grupos as $grupo) {
-            $linhas['bases'] = array_merge($linhas['bases'], $this->linhasRotuladas($grupo[0]));
-            $linhas['aliquotas'] = array_merge(
-                $linhas['aliquotas'],
-                $this->linhasRotuladas($grupo[1], $cols[6] - $respiro)
-            );
-            $linhas['valores'] = array_merge(
-                $linhas['valores'],
-                $this->linhasRotuladas($grupo[2], $cols[7] - $respiro)
-            );
+
+        return [
+            'bases' => $this->ajustarColuna($linhas['bases'], $cols[5]),
+            'aliquotas' => $this->ajustarColuna($linhas['aliquotas'], $cols[6]),
+            'valores' => $this->ajustarColuna($linhas['valores'], $cols[7]),
+        ];
+    }
+
+    /**
+     * Primeira célula com valor entre as de rótulo indicado; sem nenhuma, uma célula vazia.
+     *
+     * @param array<int, array{0: string, 1: string}> $celulas
+     * @param string[] $rotulos
+     * @return array{0: string, 1: string}
+     */
+    protected function celulaPresente(array $celulas, array $rotulos)
+    {
+        foreach ($celulas as $celula) {
+            if ($celula[1] !== '' && in_array($celula[0], $rotulos, true)) {
+                return $celula;
+            }
+        }
+
+        return [$rotulos[0], ''];
+    }
+
+    /**
+     * Uma célula por linha, na largura toda da coluna; valor vazio (fora do XML) não entra.
+     *
+     * @param array<int, array{0: string, 1: string}> $celulas
+     * @return array<int, array<string, mixed>>
+     */
+    protected function linhasSoltas(array $celulas)
+    {
+        $linhas = [];
+        foreach ($celulas as $celula) {
+            if ($celula[1] !== '') {
+                $linhas[] = ['par' => false, 'esq' => $celula, 'dir' => null];
+            }
         }
 
         return $linhas;
+    }
+
+    /**
+     * Pares nos lados do modelo: cada tributo fica sempre no seu lado da barra (ICMS, IBS UF e
+     * IBS MUN à esquerda; CBS, IPI e IS à direita). O que não existe no XML não é impresso e não
+     * reserva linha: cada lado é preenchido de cima para baixo. Com todos os tributos no item,
+     * o resultado é o do modelo (ICMS | CBS, IBS UF | IPI, IBS MUN | IS).
+     *
+     * @param array<int, array{0: array{0: string, 1: string}, 1: array{0: string, 1: string}}> $pares
+     * @return array<int, array<string, mixed>>
+     */
+    protected function linhasEmPosicaoFixa(array $pares)
+    {
+        $esq = [];
+        $dir = [];
+        foreach ($pares as $par) {
+            if ($par[0][1] !== '') {
+                $esq[] = $par[0];
+            }
+            if ($par[1][1] !== '') {
+                $dir[] = $par[1];
+            }
+        }
+        $linhas = [];
+        for ($i = 0; $i < max(count($esq), count($dir)); $i++) {
+            $linhas[] = ['par' => true, 'esq' => $esq[$i] ?? null, 'dir' => $dir[$i] ?? null];
+        }
+
+        return $linhas;
+    }
+
+    /**
+     * Células que existem no XML, duas por linha, na ordem recebida (grupos da monofasia).
+     *
+     * @param array<int, array{0: string, 1: string}> $celulas
+     * @return array<int, array<string, mixed>>
+     */
+    protected function linhasEmSequencia(array $celulas)
+    {
+        $presentes = [];
+        foreach ($celulas as $celula) {
+            if ($celula[1] !== '') {
+                $presentes[] = $celula;
+            }
+        }
+        $linhas = [];
+        for ($i = 0; $i < count($presentes); $i += 2) {
+            $linhas[] = ['par' => true, 'esq' => $presentes[$i], 'dir' => $presentes[$i + 1] ?? null];
+        }
+
+        return $linhas;
+    }
+
+    /**
+     * Divide a coluna dos pares em lado esquerdo, barra e lado direito. A divisão é fixa (a barra
+     * fica na mesma posição em todos os itens); se algum par do item não couber nela, a divisão
+     * acompanha o maior texto de cada lado; a célula que ainda assim não couber no seu lado vai
+     * sozinha na linha, para a fonte não encolher abaixo de 6 pt.
+     *
+     * @param array<int, array<string, mixed>> $linhas
+     * @param float $w largura da coluna em mm
+     * @return array{linhas: array<int, array<string, mixed>>, wEsq: float, sep: float}
+     */
+    protected function ajustarColuna(array $linhas, $w)
+    {
+        $aFont = ['font' => $this->fontePadrao, 'size' => 6, 'style' => ''];
+        $this->pdf->setFont($aFont['font'], $aFont['style'], $aFont['size']);
+        $sep = round($this->pdf->getStringWidth('/') + 0.4, 2);
+        $util = $w - $sep;
+        // o lado esquerdo leva os rótulos mais longos do modelo (IBS UF, IBS MUN)
+        $wEsq = round($util * 0.58, 2);
+
+        $precisa = function ($celula) use ($aFont) {
+            return $celula === null ? 0.0 : $this->pdf->larguraRotulado($celula[0], $celula[1], $aFont);
+        };
+        $maiorEsq = 0.0;
+        $maiorDir = 0.0;
+        foreach ($linhas as $linha) {
+            if ($linha['par']) {
+                $maiorEsq = max($maiorEsq, $precisa($linha['esq']));
+                $maiorDir = max($maiorDir, $precisa($linha['dir']));
+            }
+        }
+        if (($maiorEsq > $wEsq || $maiorDir > $util - $wEsq) && $maiorEsq + $maiorDir <= $util) {
+            $wEsq = round($maiorEsq + ($util - $maiorEsq - $maiorDir) * 0.58, 2);
+        }
+
+        $ajustadas = [];
+        foreach ($linhas as $linha) {
+            $cabe = !$linha['par'] || ($precisa($linha['esq']) <= $wEsq && $precisa($linha['dir']) <= $util - $wEsq);
+            if ($cabe) {
+                $ajustadas[] = $linha;
+                continue;
+            }
+            foreach ([$linha['esq'], $linha['dir']] as $celula) {
+                if ($celula !== null) {
+                    $ajustadas[] = ['par' => false, 'esq' => $celula, 'dir' => null];
+                }
+            }
+        }
+
+        return ['linhas' => $ajustadas, 'wEsq' => $wEsq, 'sep' => $sep];
     }
 
     /**
@@ -716,38 +933,6 @@ class DanfeRtc extends Danfe
     }
 
     /**
-     * "ROTULO valor", descartando o que não existe no XML: em pares quando o par cabe em $largura.
-     *
-     * @param array<int, array{0: string, 1: string}> $itens
-     * @param float $largura largura útil da coluna em mm; 0 = um por linha
-     * @return string[]
-     */
-    protected function linhasRotuladas(array $itens, $largura = 0)
-    {
-        $textos = [];
-        foreach ($itens as $item) {
-            if ($item[1] !== '') {
-                $textos[] = $item[0] . ' ' . $item[1];
-            }
-        }
-        // Par que não cabe na coluna (ad rem, retenção, valores grandes) vai um por linha: o textBox
-        // encolheria a fonte abaixo de 6 pt. A medida é a do texto na fonte do item, não a contagem de letras.
-        $this->pdf->setFont($this->fontePadrao, '', 6);
-        $linhas = [];
-        for ($i = 0; $i < count($textos); $i++) {
-            $par = $largura > 0 && isset($textos[$i + 1]) ? $textos[$i] . ' / ' . $textos[$i + 1] : '';
-            if ($par !== '' && $this->pdf->getStringWidth($par) <= $largura) {
-                $linhas[] = $par;
-                $i++;
-                continue;
-            }
-            $linhas[] = $textos[$i];
-        }
-
-        return $linhas;
-    }
-
-    /**
      * @param \DOMElement $det
      * @return string
      */
@@ -780,23 +965,25 @@ class DanfeRtc extends Danfe
     }
 
     /**
+     * CST do item: o do ICMS (origem + CST, ou origem + CSOSN no Simples Nacional). Só quando o
+     * item não tem ICMS (serviço com ISSQN, por exemplo) vai o CST do IBS/CBS.
+     *
      * @param \DOMElement $det
      * @return string
      */
     protected function cstItem($det)
     {
-        $ibscbs = $this->primeiroFilho($det->getElementsByTagName('imposto')->item(0), 'IBSCBS');
-        $cst = $this->getTagValue($ibscbs, 'CST');
-        if ($cst !== '') {
-            return $cst;
-        }
-        $icms = $det->getElementsByTagName('ICMS')->item(0);
+        $imposto = $det->getElementsByTagName('imposto')->item(0);
+        $icms = $this->primeiroFilho($imposto, 'ICMS');
         $cst = $this->getTagValue($icms, 'CST');
         if ($cst === '') {
             $cst = $this->getTagValue($icms, 'CSOSN');
         }
+        if ($cst !== '') {
+            return $this->getTagValue($icms, 'orig') . $cst;
+        }
 
-        return $cst;
+        return $this->getTagValue($this->primeiroFilho($imposto, 'IBSCBS'), 'CST');
     }
 
     /**
@@ -872,9 +1059,33 @@ class DanfeRtc extends Danfe
         if (empty($campo) || $campo->nodeValue === '') {
             return '';
         }
-        $texto = number_format((float) $campo->nodeValue, 4, ',', '.');
+        // até as casas de setQComCasasDec() (padrão 4), sem zeros à direita
+        $texto = number_format((float) $campo->nodeValue, max(0, (int) $this->qComCasasDec), ',', '.');
 
-        return rtrim(rtrim($texto, '0'), ',');
+        return strpos($texto, ',') === false ? $texto : rtrim(rtrim($texto, '0'), ',');
+    }
+
+    /**
+     * Valor unitário: o XML traz até 10 casas e o total do item só fecha com elas. Sai com as casas
+     * de setVUnComCasasDec() (padrão 4), sem os zeros além da 2ª casa: 50,00; 0,0053; 1,2345.
+     *
+     * @param \DOMNode|null $node
+     * @param string $tag
+     * @return string
+     */
+    protected function textoValorUnitario($node, $tag)
+    {
+        if (empty($node)) {
+            return '';
+        }
+        $campo = $this->primeiroFilho($node, $tag) ?: $node->getElementsByTagName($tag)->item(0);
+        if (empty($campo) || $campo->nodeValue === '') {
+            return '';
+        }
+        $casas = max(2, (int) $this->vUnComCasasDec);
+        $texto = number_format((float) $campo->nodeValue, $casas, ',', '.');
+
+        return preg_replace('/(,\d\d\d*?)0+$/', '$1', $texto);
     }
 
     /**
