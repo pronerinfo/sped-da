@@ -114,18 +114,19 @@ class DanfeRtcTest extends TestCase
     }
 
     /**
-     * O CST impresso no item é o do ICMS (origem + CST, ou origem + CSOSN); o do IBS/CBS só entra
-     * quando o item não tem ICMS.
+     * O CST impresso no item é o do ICMS (CST ou CSOSN, sem a origem da mercadoria); o do IBS/CBS
+     * só entra quando o item não tem ICMS.
      */
     public function testCstDoItemEODoIcms()
     {
         $completa = $this->danfe('nfe_rtc_completa.xml');
-        $this->assertSame('010', $completa->cst(1), 'ICMS 10 (o IBS/CBS do item e 200)');
-        $this->assertSame('015', $completa->cst(2), 'ICMS 15 (o IBS/CBS do item e 620)');
+        $this->assertSame('00', $completa->cst(0), 'ICMS 00, sem a origem');
+        $this->assertSame('10', $completa->cst(1), 'ICMS 10 (o IBS/CBS do item e 200)');
+        $this->assertSame('15', $completa->cst(2), 'ICMS 15 (o IBS/CBS do item e 620)');
         $this->assertSame('000', $completa->cst(3), 'servico sem ICMS: CST do IBS/CBS');
 
         $simples = $this->danfe('nfe_rtc_itens.xml');
-        $this->assertSame('0102', $simples->cst(1), 'CSOSN 102 (o IBS/CBS do item e 200)');
+        $this->assertSame('102', $simples->cst(1), 'CSOSN 102 (o IBS/CBS do item e 200)');
     }
 
     /**

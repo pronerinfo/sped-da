@@ -965,8 +965,8 @@ class DanfeRtc extends Danfe
     }
 
     /**
-     * CST do item: o do ICMS (origem + CST, ou origem + CSOSN no Simples Nacional). Só quando o
-     * item não tem ICMS (serviço com ISSQN, por exemplo) vai o CST do IBS/CBS.
+     * CST do item: o do ICMS (CST, ou CSOSN no Simples Nacional), sem a origem da mercadoria. Só
+     * quando o item não tem ICMS (serviço com ISSQN, por exemplo) vai o CST do IBS/CBS.
      *
      * @param \DOMElement $det
      * @return string
@@ -980,7 +980,7 @@ class DanfeRtc extends Danfe
             $cst = $this->getTagValue($icms, 'CSOSN');
         }
         if ($cst !== '') {
-            return $this->getTagValue($icms, 'orig') . $cst;
+            return $cst;
         }
 
         return $this->getTagValue($this->primeiroFilho($imposto, 'IBSCBS'), 'CST');
