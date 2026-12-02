@@ -154,6 +154,74 @@ class DanfeRtcTest extends TestCase
     }
 
     /**
+     * Como no DANFE clássico, o ";" das informações adicionais do item vira quebra de linha: cada
+     * informação sai embaixo da outra, e não numa linha corrida.
+     */
+    public function testInformacoesDoItemSeparadasPorPontoEVirgulaSaemUmaPorLinha()
+    {
+        $xml = preg_replace(
+            '#<vItem>#',
+            '<infAdProd>01 PECA 499X489;01 PECA 379X379;07 PECAS 80X100;08 PECAS 80X80</infAdProd><vItem>',
+            file_get_contents($this->fixture('nfe_rtc_itens.xml')),
+            1
+        );
+        $texto = (new Parser())->parseContent((new DanfeRtc($xml))->render())->getText();
+        $linhas = array_map('trim', explode("\n", $texto));
+
+        foreach (['01 PECA 499X489', '01 PECA 379X379', '07 PECAS 80X100', '08 PECAS 80X80'] as $informacao) {
+            $this->assertContains($informacao, $linhas, "\"$informacao\" deveria estar sozinha na linha");
+        }
+    }
+
+    /**
+     * As opções de descrição do DANFE clássico valem no novo: complemento do item (dados do ICMS ST)
+     * e número do item do pedido.
+     */
+    public function testOpcoesDeDescricaoDoDanfeClassico()
+    {
+        $xml = preg_replace(
+            '#<vItem>#',
+            '<nItemPed>7</nItemPed><vItem>',
+            file_get_contents($this->fixture('nfe_rtc_completa.xml')),
+            1
+        );
+        $sem = (new Parser())->parseContent((new DanfeRtc($xml))->render())->getText();
+        $this->assertStringNotContainsString('(ITEM 7)', $sem);
+        $this->assertStringNotContainsString('vIcmsSt=', $sem);
+
+        $danfe = new DanfeRtc($xml);
+        $danfe->exibirNumeroItemPedido = true;
+        $danfe->descProdInfoComplemento = true;
+        $com = (new Parser())->parseContent($danfe->render())->getText();
+        $this->assertStringContainsString('(ITEM 7)', $com);
+        $this->assertStringContainsString('vIcmsSt=', $com);
+    }
+
+    /**
+     * O complemento do item (dados de ICMS ST, FCP, lote) começa em linha própria: não emenda na
+     * última informação adicional do item.
+     */
+    public function testComplementoDoItemNaoEmendaNaUltimaInformacao()
+    {
+        $xml = file_get_contents($this->fixture('nfe_rtc_completa.xml'));
+        $xml = preg_replace('#<infAdProd>[^<]*</infAdProd>#', '', $xml);
+        $xml = preg_replace('#</imposto>#', '</imposto><infAdProd>01 PECA 499X489;08 PECAS 80X80</infAdProd>', $xml, 1);
+        $danfe = new DanfeRtc($xml);
+        $danfe->descProdInfoComplemento = true;
+        $linhas = array_map('trim', explode("\n", (new Parser())->parseContent($danfe->render())->getText()));
+
+        $this->assertContains('01 PECA 499X489', $linhas);
+        $this->assertContains('08 PECAS 80X80', $linhas, 'a ultima informacao fica sozinha na linha');
+        $comComplemento = array_filter($linhas, function ($linha) {
+            return strpos($linha, 'pFCPUFDest=') !== false;
+        });
+        $this->assertNotEmpty($comComplemento, 'o complemento continua impresso');
+        foreach ($comComplemento as $linha) {
+            $this->assertStringNotContainsString('PECAS', $linha);
+        }
+    }
+
+    /**
      * O modelo da NT não tem a coluna do código, que o MOC não deixa suprimir: vai no início da descrição.
      */
     public function testCodigoDoProdutoNaDescricao()

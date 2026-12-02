@@ -509,13 +509,7 @@ class DanfeRtc extends Danfe
         $wDesc = max(10, $cols[0] - 1);
         $aFont = ['font' => $this->fontePadrao, 'size' => 6, 'style' => ''];
         $lh = 3.3;
-        $prod = $det->getElementsByTagName('prod')->item(0);
-        $nome = $prod ? $this->getTagValue($prod, 'xProd') : '';
-        $codigo = $prod ? $this->getTagValue($prod, 'cProd') : '';
-        // O modelo da NT não tem a coluna do código, que o MOC (Anexo II, 3.1.7) não deixa suprimir:
-        // vai no início da descrição, que quebra em linhas sem encolher a fonte.
-        $nome = $codigo === '' ? $nome : $codigo . ' - ' . $nome;
-        $info = $this->getTagValue($det, 'infAdProd');
+        list($nome, $info) = $this->textoItem($det);
         // O textBox sem $force avança uma linha por tamanho da fonte (fontSize, em mm): as alturas
         // saem da fonte usada, não de um valor fixo. A 1ª linha do nome ocupa a linha da grade ($lh).
         $nNome = max(1, (int) $this->pdf->getNumLines($nome, $wDesc, $aFont));
@@ -545,6 +539,59 @@ class DanfeRtc extends Danfe
             'rodape' => $this->rodapeItem($det),
             'tributos' => $tributos,
         ];
+    }
+
+    /**
+     * Descrição do item, com as mesmas regras do DANFE clássico (descricaoProduto): xProd,
+     * informações adicionais do item, complemento (lote, ICMS ST, FCI) quando descProdInfoComplemento
+     * e item do pedido quando exibirNumeroItemPedido. O ";" vira quebra de linha (descProdQuebraLinha),
+     * então informações separadas por ";" saem uma embaixo da outra, e o complemento começa em
+     * linha própria, depois da última informação.
+     *
+     * @param \DOMElement $det
+     * @return array{0: string, 1: string} 1ª linha (código + descrição) e as demais linhas
+     */
+    protected function textoItem($det)
+    {
+        $prod = $det->getElementsByTagName('prod')->item(0);
+        if (empty($prod)) {
+            return ['', ''];
+        }
+        // O clássico emenda o complemento (lote, ICMS ST, FCI) na última informação do item. Aqui ele
+        // começa em linha própria: a descrição é montada sem e com o complemento, e a diferença é ele.
+        $comComplemento = $this->descProdInfoComplemento;
+        $comItemPedido = $this->exibirNumeroItemPedido;
+        $this->descProdInfoComplemento = false;
+        $this->exibirNumeroItemPedido = false;
+        $base = (string) $this->descricaoProduto($det);
+        $this->descProdInfoComplemento = $comComplemento;
+        $completo = $comComplemento ? (string) $this->descricaoProduto($det) : $base;
+        $this->exibirNumeroItemPedido = $comItemPedido;
+        $complemento = '';
+        if ($completo !== $base && strpos($completo, $base) === 0) {
+            $complemento = substr($completo, strlen($base));
+        } elseif ($completo !== $base) {
+            $base = $completo;
+        }
+
+        $linhas = [];
+        foreach (array_merge(explode("\n", $base), explode("\n", $complemento)) as $linha) {
+            $linha = trim($linha);
+            if ($linha !== '') {
+                $linhas[] = $linha;
+            }
+        }
+        $nItemPed = $this->getTagValue($det, 'nItemPed');
+        if ($comItemPedido && $nItemPed !== '' && !empty($linhas)) {
+            $linhas[count($linhas) - 1] .= ' (ITEM ' . $nItemPed . ')';
+        }
+        $nome = (string) array_shift($linhas);
+        // O modelo da NT não tem a coluna do código, que o MOC (Anexo II, 3.1.7) não deixa suprimir:
+        // vai no início da descrição, que quebra em linhas sem encolher a fonte.
+        $codigo = $this->getTagValue($prod, 'cProd');
+        $nome = $codigo === '' ? $nome : $codigo . ' - ' . $nome;
+
+        return [$nome, implode("\n", $linhas)];
     }
 
     /**
