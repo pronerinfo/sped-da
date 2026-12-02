@@ -195,6 +195,14 @@ class DanfeRtcTest extends TestCase
         $com = (new Parser())->parseContent($danfe->render())->getText();
         $this->assertStringContainsString('(ITEM 7)', $com);
         $this->assertStringContainsString('vIcmsSt=', $com);
+
+        // nItemPed zerado (item sem pedido de compra) não é impresso, como no DANFE clássico
+        foreach (['0', '000'] as $zerado) {
+            $danfe = new DanfeRtc(str_replace('<nItemPed>7</nItemPed>', "<nItemPed>$zerado</nItemPed>", $xml));
+            $danfe->exibirNumeroItemPedido = true;
+            $texto = (new Parser())->parseContent($danfe->render())->getText();
+            $this->assertStringNotContainsString('(ITEM', $texto, "nItemPed $zerado");
+        }
     }
 
     /**

@@ -581,8 +581,9 @@ class DanfeRtc extends Danfe
                 $linhas[] = $linha;
             }
         }
-        $nItemPed = $this->getTagValue($det, 'nItemPed');
-        if ($comItemPedido && $nItemPed !== '' && !empty($linhas)) {
+        // nItemPed zerado é item sem pedido de compra: não imprime, como no DANFE clássico
+        $nItemPed = trim($this->getTagValue($det, 'nItemPed'));
+        if ($comItemPedido && ltrim($nItemPed, '0') !== '' && !empty($linhas)) {
             $linhas[count($linhas) - 1] .= ' (ITEM ' . $nItemPed . ')';
         }
         $nome = (string) array_shift($linhas);
