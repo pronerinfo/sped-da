@@ -518,7 +518,10 @@ class DanfeRtc extends Danfe
         $hInfo = $nInfo * $this->pdf->fontSize;
         $tributos = $this->gradeTributosItem($det);
         $hTexto = $hNome + $hInfo;
-        $hNcm = $lh;
+        // NCM e cClassTrib não colam na última linha do texto: a mesma folga que separa a descrição
+        // das informações. Só com a descrição numa linha (que já ocupa a linha da grade) não há folga.
+        $folgaNcm = ($nNome > 1 || $nInfo > 0) ? max(0, $lh - $this->pdf->fontSize) : 0;
+        $hNcm = $lh + $folgaNcm;
         // Só as linhas que existem no XML: item sem tributo fica com a altura da descrição.
         $hTax = max(
             2,
@@ -601,8 +604,11 @@ class DanfeRtc extends Danfe
      */
     protected function colunasItem($w)
     {
-        // proporções do modelo vertical da NT 2026.010 (a última coluna, valor dos tributos, fica com o resto)
-        $partes = [0.21, 0.063, 0.075, 0.085, 0.087, 0.135, 0.15];
+        // Descrição mais larga que no modelo vertical da NT 2026.010: as demais colunas ficam com o que
+        // os seus valores pedem em 6 pt (a última, valor dos tributos, fica com o resto). No retrato:
+        // 58 | 12 | 13 | 15 | 14 | 23 | 31 | 40 mm. Alíquotas e valores não encolhem: é o que os pares
+        // com alíquota efetiva de 4 casas e os de retenção da monofasia precisam para caber na linha.
+        $partes = [0.282, 0.058, 0.063, 0.073, 0.068, 0.112, 0.15];
         $cols = [];
         $usado = 0;
         foreach ($partes as $parte) {
