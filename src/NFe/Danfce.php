@@ -92,6 +92,7 @@ class Danfce extends DaCommon
     use Traits\TraitBlocoVIII;
     use Traits\TraitBlocoIX;
     use Traits\TraitBlocoX;
+    use Traits\TraitBlocoTributosInformativos;
 
     /**
      * Construtor
@@ -255,6 +256,7 @@ class Danfce extends DaCommon
         $y = $this->blocoIII($y); //informação dos itens
         $y = $this->blocoIV($y); //informação sobre os totais
         $y = $this->blocoV($y); //informação sobre pagamento
+        $y = $this->blocoTributosInformativos($y); //totais de CBS, IBS e IS
 
         $y = $this->blocoVI($y); //informações sobre consulta pela chave
         $y = $this->blocoVII($y); //informações sobre o consumidor e dados da NFCe
@@ -327,6 +329,7 @@ class Danfce extends DaCommon
             $y = $this->blocoIII($y); //informação dos itens
             $y = $this->blocoIV($y); //informação sobre os totais
             $y = $this->blocoV($y); //informação sobre pagamento
+            $y = $this->blocoTributosInformativos($y); //totais de CBS, IBS e IS
             $y = $this->blocoVI($y); //informações sobre consulta pela chave
             $y = $this->blocoVII($y); //informações sobre o consumidor e dados da NFCe
             $y = $this->blocoVIII($y); //QRCODE
@@ -362,12 +365,14 @@ class Danfce extends DaCommon
         $this->bloco3H = $this->calculateHeightItens($wprint * $this->descPercent);
         $this->bloco5H = $this->calculateHeightPag();
         $this->bloco9H = $this->calculateHeighBlokIX();
+        $this->blocoTribH = $this->calculateHeightTributosInformativos();
 
         $length = $this->bloco1H //cabeçalho
             + $this->bloco2H //informação fiscal
             + $this->bloco3H //itens
             + $this->bloco4H //totais
             + $this->bloco5H //formas de pagamento
+            + $this->blocoTribH //tributos meramente informativos (CBS, IBS e IS)
             + $this->bloco6H //informação para consulta
             + $this->bloco7H //informações do consumidor
             + $this->bloco8H //qrcode

@@ -128,6 +128,22 @@ trait TraitBlocoIII
                     '',
                     true
                 );
+                if (!empty($it->tributos)) {
+                    // CBS, IBS e IS do item, meramente informativos (manual do DANFE NFC-e v6.1, item 3.1.2)
+                    $this->pdf->textBox(
+                        $x1,
+                        $y2 + $it->hbase - 0.4,
+                        $this->wPrint - ($this->wPrint * $matrix[0]),
+                        3,
+                        $it->tributos,
+                        $this->fonteTributosItem(),
+                        'T',
+                        'L',
+                        false,
+                        '',
+                        false
+                    );
+                }
                 $y2 += $it->height;
             }
         }
@@ -170,6 +186,12 @@ trait TraitBlocoIII
                     $n = $tempPDF->wordWrap($p, $descriptionWidth);
                 }
                 $h = ($hfont * $n)+0.5;
+                $hbase = $h;
+                $larguraTributos = ($this->paperwidth - (2 * $this->margem)) * (1 - 0.12);
+                $linhasTributos = $this->linhasTributosItem($tempPDF, $item, $larguraTributos);
+                if (!empty($linhasTributos)) {
+                    $h += count($linhasTributos) * ($this->fonteTributosItem()['size'] * 25.4 / 72) + 0.6;
+                }
                 $this->itens[] = [
                     "codigo" => $cProd,
                     "desc" => $xProd,
@@ -177,6 +199,8 @@ trait TraitBlocoIII
                     "un" => $uCom,
                     "vunit" => $vUnCom,
                     "valor" => $vProd,
+                    "tributos" => implode("\n", $linhasTributos),
+                    "hbase" => $hbase,
                     "height" => $h
                 ];
                 $htot += $h;
